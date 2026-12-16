@@ -1,0 +1,207 @@
+---
+title: "IC: Case 31 - Summary of Data Analysis for H5a-H5d"
+author: "Leeann Lewis-Waddell"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 4
+    number-sections: true
+    code-link: true
+    embed-resources: true
+    output-file: index.html
+editor: visual
+execute:
+  freeze: auto
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(haven)
+library(car)
+library(lmtest)
+library(sandwich)
+library(psych)
+library(knitr)
+
+efcu <- zap_labels(read_sav("Case 31 Data_efcu_4.sav"))
+
+f2 <- function(x) sprintf("%.2f", x)
+f3 <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.3f", x))
+p_txt <- function(p) if (p < .001) "p < .001" else paste0("p = ", f3(p))
+p_cell <- function(p) ifelse(p < .001, "< .001", f3(p))
+pct <- function(x) sprintf("%.1f%%", x)
+
+dv <- "Q37_r"
+ivs <- c("q31", "q32", "q33", "q34")
+iv_labels <- c("Q31 Keeps financial info confidential (H5a)",
+               "Q32 Prompt in processing loan applications (H5b)",
+               "Q33 Financial services meet members' needs (H5c)",
+               "Q34 Loan applications simple and easy (H5d)")
+short <- c(q31 = "Confidentiality", q32 = "Loan promptness",
+           q33 = "Services meet needs", q34 = "Loan simplicity")
+
+reg <- as.data.frame(na.omit(efcu[c(dv, ivs)]))
+n37_missing <- sum(is.na(efcu$Q37_r))
+```
+
+# Overview
+
+This report tests H5a to H5d for Case 31 (n = `r nrow(efcu)` members). All four hypotheses share one dependent variable, the overall rating of the credit union's management and operation (Q37r). Multiple regression fits because the outcome and all four predictors (Q31 to Q34) are interval scales, and one model tests each predictor while holding the others constant.
+
+Two coding notes apply:
+
+- **Missing codes:** Q37 "no opinion" responses (`r n37_missing` members) are treated as missing, which leaves n = `r nrow(reg)` for the regression.
+- **Reversed item:** Q37r is reverse-coded, so 1 = Very poor and 5 = Excellent. Q31 to Q34 use 1 = Strongly disagree to 5 = Strongly agree.
+
+All tests use α = .05.
+
+# H5a to H5d: Drivers of Overall Operational Efficiency
+
+**H5a: Member belief about CU keeps personal financial information confidential will positively influence the overall attitude toward credit union's operational efficiency.**
+
+**H5b: Loan application processing promptness will positively influence the overall attitude toward credit union's operational efficiency.**
+
+**H5c: Member satisfaction with level of financial services in meeting needs will positively influence the overall attitude toward credit union's operational efficiency.**
+
+**H5d: Loan application simplicity and easiness will positively influence the overall attitude toward credit union's operational efficiency.**
+
+## Descriptive Statistics
+
+```{r}
+#| label: tbl-h5-desc
+#| tbl-cap: "H5: Descriptive statistics for the dependent variable and the four predictors (regression sample)"
+kable(data.frame(Variable = c("Q37r Overall management and operation (DV)", iv_labels),
+                 n = sapply(reg, length),
+                 Mean = f2(sapply(reg, mean)),
+                 SD = f2(sapply(reg, sd)),
+                 Min = sapply(reg, min),
+                 Max = sapply(reg, max),
+                 `Agree / Good or higher` = pct(sapply(reg, function(z) 100 * mean(z >= 4))),
+                 row.names = NULL, check.names = FALSE))
+```
+
+## Correlation Analysis
+
+```{r}
+#| label: h5-cor-matrix
+#| include: false
+cm <- cor(reg)
+```
+
+```{r}
+#| label: fig-h5-pairs
+#| fig-cap: "H5: Correlations, histograms, and scatter plots for Q37r and the four predictors"
+#| fig-height: 6
+pairs.panels(reg, method = "pearson", density = TRUE)
+```
+
+```{r}
+#| label: tbl-h5-cortest
+#| tbl-cap: "H5: Correlation tests of each predictor with Q37r"
+ct <- lapply(ivs, function(v) cor.test(reg[[v]], reg$Q37_r))
+kable(data.frame(Predictor = iv_labels,
+                 r = f3(sapply(ct, `[[`, "estimate")),
+                 t = f2(sapply(ct, `[[`, "statistic")),
+                 df = sapply(ct, `[[`, "parameter"),
+                 p = p_cell(sapply(ct, `[[`, "p.value")),
+                 `95% CI` = sapply(ct, function(x) paste0("[", f3(x$conf.int[1]), ", ", f3(x$conf.int[2]), "]")),
+                 check.names = FALSE))
+```
+
+## Multiple Regression
+
+```{r}
+#| label: h5-model
+fit <- lm(Q37_r ~ q31 + q32 + q33 + q34, data = reg)
+```
+
+```{r}
+#| label: tbl-h5-coef
+#| tbl-cap: "H5: Multiple regression of overall operational efficiency (Q37r) on Q31 to Q34"
+sm <- summary(fit)$coefficients
+ci <- confint(fit)
+# standardized coefficients (same values lm.beta() returns)
+beta <- coef(lm(scale(Q37_r) ~ scale(q31) + scale(q32) + scale(q33) + scale(q34), data = reg))[-1]
+kable(data.frame(Predictor = c("(Intercept)", iv_labels),
+                 b = f3(sm[, 1]),
+                 SE = f3(sm[, 2]),
+                 Beta = c("", f3(beta)),
+                 t = f2(sm[, 3]),
+                 p = p_cell(sm[, 4]),
+                 `95% CI of b` = paste0("[", f3(ci[, 1]), ", ", f3(ci[, 2]), "]"),
+                 row.names = NULL, check.names = FALSE))
+```
+
+```{r}
+#| label: tbl-h5-fit
+#| tbl-cap: "H5: Model fit"
+s <- summary(fit)
+fs <- s$fstatistic
+fit_p <- pf(fs[1], fs[2], fs[3], lower.tail = FALSE)
+kable(data.frame(n = nrow(reg), R = f3(sqrt(s$r.squared)), `R-squared` = f3(s$r.squared),
+                 `Adjusted R-squared` = f3(s$adj.r.squared), `Std. error of estimate` = f3(s$sigma),
+                 F = f2(fs[1]), df = paste0(fs[2], ", ", fs[3]), p = p_cell(fit_p),
+                 check.names = FALSE))
+```
+
+## Regression Diagnostics
+
+```{r}
+#| label: tbl-h5-diag
+#| tbl-cap: "H5: Multicollinearity (VIF) and robust (HC3) standard errors"
+rob <- coeftest(fit, vcov = vcovHC(fit, type = "HC3"))
+bp <- bptest(fit)
+kable(data.frame(Predictor = iv_labels,
+                 VIF = f2(vif(fit)),
+                 `Robust SE` = f3(rob[-1, 2]),
+                 `Robust t` = f2(rob[-1, 3]),
+                 `Robust p` = p_cell(rob[-1, 4]),
+                 row.names = NULL, check.names = FALSE))
+```
+
+```{r}
+#| label: h5-diag-stats
+#| include: false
+# residualPlots() refits the model, so the data are passed into the call directly
+fit_rp <- do.call("lm", list(formula(fit), data = reg))
+rp <- residualPlots(fit_rp, type = "rstudent", plot = FALSE)
+cook <- cooks.distance(fit)
+rs <- rstudent(fit)
+n_out <- sum(abs(rs) >= 3)
+rp_p <- rp[, 2]
+```
+
+- **Multicollinearity:** all VIF values are below `r ceiling(max(vif(fit)) * 10) / 10`, far under the cutoffs of 5 to 10, so the predictors are distinct enough to separate their effects (@tbl-h5-diag).
+- **Linearity:** the curvature tests for each predictor are all non-significant (smallest p = `r f3(min(rp_p))`, Tukey test `r p_txt(rp_p["Tukey test"])`).
+- **Constant variance:** the studentized Breusch-Pagan test is not significant (BP(`r bp$parameter`) = `r f2(bp$statistic)`, `r p_txt(bp$p.value)`). Robust (HC3) standard errors give the same conclusions as the ordinary ones (@tbl-h5-diag).
+- **Outliers and influence:** `r n_out` members have studentized residuals beyond ±3 (lowest `r f2(min(rs))`); they rated operations much lower than their answers on Q31 to Q34 predict. The largest Cook's distance is `r f2(max(cook))`, well below 1, so no single member drives the results.
+
+## Insight
+
+Members' overall view of how well the credit union is run rests on three things: prompt loan processing, services that meet their needs, and trust that their information stays confidential. Together, the four factors explain `r round(100 * s$r.squared)`% of the variation in the overall rating (R² = `r f3(s$r.squared)`, F(`r fs[2]`, `r fs[3]`) = `r f2(fs[1])`, `r p_txt(fit_p)`; @tbl-h5-fit).
+
+```{r}
+#| label: tbl-h5-summary
+#| tbl-cap: "H5: Summary of hypothesis results"
+kable(data.frame(Hypothesis = c("H5a", "H5b", "H5c", "H5d"),
+                 Predictor = short[ivs],
+                 Beta = f3(beta),
+                 p = p_cell(sm[-1, 4]),
+                 Result = ifelse(sm[-1, 4] < .05 & sm[-1, 1] > 0, "Supported", "Not supported"),
+                 row.names = NULL))
+```
+
+- **H5b (loan promptness), supported:** this is the strongest driver (β = `r f3(beta["scale(q32)"])`, `r p_txt(sm["q32", 4])`; @tbl-h5-coef). Each one-point gain in agreement that loans are processed promptly goes with an overall rating about `r f2(sm["q32", 1])` points higher, with the other factors held constant.
+- **H5c (services meet needs), supported:** a close second (β = `r f3(beta["scale(q33)"])`, `r p_txt(sm["q33", 4])`). Members who feel the services fit their needs rate operations higher.
+- **H5a (confidentiality), supported:** a smaller but real effect (β = `r f3(beta["scale(q31)"])`, `r p_txt(sm["q31", 4])`).
+- **H5d (loan simplicity), not supported:** ease of the loan application shows no effect on the overall rating once the other factors are considered (b = `r f3(sm["q34", 1])`, `r p_txt(sm["q34", 4])`). It is also barely related to the overall rating on its own (r = `r f3(cm["Q37_r", "q34"])`; @tbl-h5-cortest, @fig-h5-pairs). Its overlap with loan promptness (r = `r f3(cm["q32", "q34"])`; @fig-h5-pairs) suggests members judge the loan experience mainly by speed, not paperwork.
+
+For the credit union, the clearest lever is loan turnaround time. Promptness averages `r f2(mean(reg$q32))`, still short of Agree (@tbl-h5-desc), so faster processing has room to lift members' overall opinion the most. Keeping services matched to member needs and reinforcing confidentiality would support that gain.
+
+# Appendix
+
+- GitHub repo: <https://github.com/lewiswaddell/W12-3.git>
+- GitHub Pages: <https://lewiswaddell.github.io/W12-3/>
